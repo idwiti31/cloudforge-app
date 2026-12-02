@@ -45,6 +45,31 @@ class CloudForgeTests(unittest.TestCase):
             self.assertEqual(response.status, 200)
             self.assertEqual(data["path"], "/ready")
 
+    def test_metrics_endpoint(self):
+        with urlopen(
+            f"http://127.0.0.1:{self.port}/health"
+        ):
+            pass
+
+        with urlopen(
+            f"http://127.0.0.1:{self.port}/metrics"
+        ) as response:
+            metrics = response.read().decode("utf-8")
+
+            self.assertEqual(response.status, 200)
+            self.assertIn(
+                "cloudforge_http_requests_total",
+                metrics
+            )
+            self.assertIn(
+                "cloudforge_http_request_duration_seconds",
+                metrics
+            )
+            self.assertIn(
+                "cloudforge_http_requests_in_progress",
+                metrics
+            )
+
     def test_unknown_endpoint(self):
         with self.assertRaises(HTTPError) as error:
             urlopen(

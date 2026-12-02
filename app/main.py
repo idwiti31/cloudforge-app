@@ -1,8 +1,39 @@
 import json
 import os
+import time
+from prometheus_client import (
+    Counter,
+    Histogram,
+    Gauge,
+    generate_latest,
+    CONTENT_TYPE_LATEST,
+)
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 APP_VERSION = os.getenv("APP_VERSION", "v1")
+
+HTTP_REQUESTS = Counter(
+    "cloudforge_http_requests_total",
+    "Total HTTP requests",
+    ["method", "endpoint", "status"],
+)
+
+HTTP_REQUEST_DURATION = Histogram(
+    "cloudforge_http_request_duration_seconds",
+    "HTTP request processing duration",
+    ["method", "endpoint"],
+)
+
+HTTP_ERRORS = Counter(
+    "cloudforge_http_errors_total",
+    "Total HTTP error responses",
+    ["endpoint", "status"],
+)
+
+HTTP_REQUESTS_IN_PROGRESS = Gauge(
+    "cloudforge_http_requests_in_progress",
+    "HTTP requests currently being processed",
+)
 
 HTML = """
 <!DOCTYPE html>
@@ -165,39 +196,87 @@ HTML = """
 
 
 class Handler(BaseHTTPRequestHandler):
+
     def do_GET(self):
         path = self.path.split("?")[0]
 
-        if path == "/":
-            body = HTML.encode("utf-8")
-            content_type = "text/html; charset=utf-8"
-            status_code = 200
+        # Expose Prometheus metrics
+        if path == "/metrics":
+            body = generate_latest()
+            self.send_response(200)
+            self.send_header(
+                "Content-Type",
+                CONTENT_TYPE_LATEST
+            )
+            self.send_header(
+                "Content-Length",
+                str(len(body))
+            )
+            self.end_headers()
+            self.wfile.write(body)
+            return
 
-        elif path in ("/health", "/ready", "/api/status"):
-            data = {
-                "status": "healthy",
-                "path": path,
-            }
+        start_time = time.time()
+        HTTP_REQUESTS_IN_PROGRESS.inc()
 
-            if path == "/api/status":
-                data["version"] = os.getenv("APP_VERSION", APP_VERSION)
-                data["service"] = "cloudforge-api"
+        status_code = 500
 
-            body = json.dumps(data).encode("utf-8")
-            content_type = "application/json; charset=utf-8"
-            status_code = 200
+        try:
+            if path == "/":
+                body = HTML.encode("utf-8")
+                content_type = "text/html; charset=utf-8"
+                status_code = 200
 
-        else:
-            body = json.dumps({"error": "Not found"}).encode("utf-8")
-            content_type = "application/json; charset=utf-8"
-            status_code = 404
+            elif path in ("/health", "/ready", "/api/status"):
+                data = {
+                    "status": "healthy",
+                    "path": path,
+                }
 
-        self.send_response(status_code)
-        self.send_header("Content-Type", content_type)
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
+                if path == "/api/status":
+                    data["version"] = os.getenv(
+                        "APP_VERSION", APP_VERSION
+                    )
+                    data["service"] = "cloudforge-api"
 
+                body = json.dumps(data).encode("utf-8")
+                content_type = "application/json; charset=utf-8"
+                status_code = 200
+
+            else:
+                body = json.dumps(
+                    {"error": "Not found"}
+                ).encode("utf-8")
+                content_type = "application/json; charset=utf-8"
+                status_code = 404
+
+            self.send_response(status_code)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        finally:
+            duration = time.time() - start_time
+
+            HTTP_REQUESTS.labels(
+                method="GET",
+                endpoint=path,
+                status=str(status_code),
+            ).inc()
+
+            HTTP_REQUEST_DURATION.labels(
+                method="GET",
+                endpoint=path,
+            ).observe(duration)
+
+            if status_code >= 400:
+                HTTP_ERRORS.labels(
+                    endpoint=path,
+                    status=str(status_code),
+                ).inc()
+
+            HTTP_REQUESTS_IN_PROGRESS.dec()
 
 if __name__ == "__main__":
     server = HTTPServer(("0.0.0.0", 8080), Handler)
