@@ -5,6 +5,9 @@ pipeline {
         timestamps()
         disableConcurrentBuilds()
     }
+    triggers {
+        githubPush()
+    }
 
     environment {
         IMAGE_NAME = 'dwiti3184/cloudforge-api'
@@ -25,6 +28,7 @@ pipeline {
                       -w /workspace \
                       python:3.12-slim \
                       python -m unittest discover -s tests -v
+		      sh -c "pip install --no-cache-dir -r requirements.txt && python -m unittest discover -s tests -v"
                 '''
             }
         }
