@@ -27,7 +27,6 @@ pipeline {
                       -v "$WORKSPACE:/workspace" \
                       -w /workspace \
                       python:3.12-slim \
-                      python -m unittest discover -s tests -v
 		      sh -c "pip install --no-cache-dir -r requirements.txt && python -m unittest discover -s tests -v"
                 '''
             }
