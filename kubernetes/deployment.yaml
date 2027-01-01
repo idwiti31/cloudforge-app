@@ -11,6 +11,10 @@ spec:
       app: cloudforge-api
   template:
     metadata:
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8080"
+        prometheus.io/path: "/metrics"
       labels:
         app: cloudforge-api
     spec:
